@@ -1,0 +1,27 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Secrets
+.secrets
+
+# Downloaded videos
+downloads/
+*.mp4
+*.mp3
+*.webm
+*.mkv
+
+# VS Code / IDE settings
+.vscode/
+.idea/
