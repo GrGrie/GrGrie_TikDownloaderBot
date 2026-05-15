@@ -49,6 +49,32 @@ When a user sends a message containing a TikTok URL, the bot will:
    python bot.py
    ```
 
+   The bot uses long polling, so it keeps running until you stop the process.
+
+## Docker
+
+You can run the bot in a Docker container on your home Linux server. Docker Compose is recommended because it makes restarts and configuration simple.
+
+Build and start the container:
+
+```bash
+docker compose up -d --build
+```
+
+View logs:
+
+```bash
+docker compose logs -f
+```
+
+Stop the bot:
+
+```bash
+docker compose down
+```
+
+The Compose setup uses `.secrets` as an environment file. Keep this file private and never commit it.
+
 ## Usage
 
 1. Start a chat with your newly created bot on Telegram.

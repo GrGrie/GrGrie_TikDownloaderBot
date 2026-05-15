@@ -1,79 +1,95 @@
+import asyncio
 import logging
 import os
 import re
-import asyncio
+import shutil
+import tempfile
+from pathlib import Path
+
 import yt_dlp
 from dotenv import load_dotenv
 from telegram import Update
-from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters
+from telegram.constants import ChatAction
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes, MessageHandler, filters
 
 # Load secrets from .secrets file
-load_dotenv('.secrets')
+load_dotenv(".secrets")
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
 # Setup logging
 logging.basicConfig(
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    level=logging.INFO
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
 )
 logger = logging.getLogger(__name__)
 
-# Regex to find URLs in message
-URL_REGEX = r'(https?://[^\s]+)'
+# Regexes to find URLs in messages and accept TikTok hosts only.
+URL_REGEX = r"(https?://[^\s]+)"
+TIKTOK_HOST_REGEX = re.compile(r"https?://(?:www\.|vm\.|vt\.)?tiktok\.com/", re.IGNORECASE)
 
-def download_video_sync(url: str, output_dir: str = "downloads") -> str:
-    """Synchronous function to download video using yt-dlp."""
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
+
+def download_video_sync(url: str, output_dir: str = "downloads") -> Path:
+    """Download a TikTok video with yt-dlp and return the local file path."""
+    output_path = Path(output_dir)
+    output_path.mkdir(exist_ok=True)
+    download_dir = Path(tempfile.mkdtemp(dir=output_path))
 
     ydl_opts = {
-        'outtmpl': os.path.join(output_dir, '%(id)s.%(ext)s'),
-        'format': 'mp4/best',
-        'quiet': True,
-        'no_warnings': True,
+        "outtmpl": str(download_dir / "%(id)s.%(ext)s"),
+        "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best",
+        "merge_output_format": "mp4",
+        # Telegram bot uploads can fail with large files; keep a practical safety limit.
+        "max_filesize": 45 * 1024 * 1024,
+        "quiet": True,
+        "no_warnings": True,
     }
-    
+
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        return ydl.prepare_filename(info)
+        return Path(ydl.prepare_filename(info))
+
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Send a message when the command /start is issued."""
     welcome_text = (
-        "Hello! I am a TikTok Downloader Bot. 🎥\n"
+        "Hello! I am a TikTok Downloader Bot.\n"
         "Send me a link to a TikTok video, and I will download it and send it back to you!"
     )
     await update.message.reply_text(welcome_text)
 
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle incoming messages and look for URLs."""
-    text = update.message.text
+    """Handle incoming messages and look for TikTok URLs."""
+    text = update.message.text or ""
     urls = re.findall(URL_REGEX, text)
-    
-    tiktok_urls = [url for url in urls if 'tiktok.com' in url.lower()]
+    tiktok_urls = [url for url in urls if TIKTOK_HOST_REGEX.match(url)]
 
     if not tiktok_urls:
-        # Ignore messages without tiktok URLs
         return
 
     for url in tiktok_urls:
-        status_message = await update.message.reply_text(f"⏳ Downloading video from: {url}\nPlease wait...")
+        status_message = await update.message.reply_text(
+            f"Downloading video from: {url}\nPlease wait..."
+        )
+        file_path = None
+
         try:
-            # Run the synchronous download in a separate thread to avoid blocking the async event loop
+            # Run yt-dlp in a separate thread so Telegram polling stays responsive.
             file_path = await asyncio.to_thread(download_video_sync, url)
-            
-            # Send the video back
-            await update.message.reply_chat_action(action="upload_video")
-            with open(file_path, 'rb') as video_file:
-                await update.message.reply_video(video=video_file, caption="Here is your video! 🎬")
-            
-            # Clean up the file
-            os.remove(file_path)
+
+            await update.message.reply_chat_action(action=ChatAction.UPLOAD_VIDEO)
+            with open(file_path, "rb") as video_file:
+                await update.message.reply_video(video=video_file, caption="Here is your video!")
+
             await status_message.delete()
-            
+
         except Exception as e:
-            logger.error(f"Error downloading {url}: {e}")
-            await status_message.edit_text(f"❌ Sorry, I couldn't download the video. Error: {str(e)}")
+            logger.exception("Error downloading %s", url)
+            await status_message.edit_text(f"Sorry, I couldn't download the video. Error: {e}")
+        finally:
+            if file_path:
+                shutil.rmtree(file_path.parent, ignore_errors=True)
+
 
 def main():
     if not TOKEN or TOKEN == "YOUR_TELEGRAM_BOT_TOKEN_HERE":
@@ -88,5 +104,6 @@ def main():
     logger.info("Bot is starting...")
     application.run_polling()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     main()

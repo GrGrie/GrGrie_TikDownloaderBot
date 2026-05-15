@@ -1,0 +1,7 @@
+services:
+  grgrie-tik-downloader:
+    build: .
+    container_name: GrGrie-TikDownloaderBot
+    env_file:
+      - .secrets
+    restart: unless-stopped
