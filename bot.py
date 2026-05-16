@@ -39,7 +39,7 @@ def download_video_sync(url: str, output_dir: str = "downloads") -> Path:
         "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best",
         "merge_output_format": "mp4",
         # Telegram bot uploads can fail with large files; keep a practical safety limit.
-        "max_filesize": 45 * 1024 * 1024,
+        "max_filesize": 120 * 1024 * 1024,
         "quiet": True,
         "no_warnings": True,
     }
@@ -79,7 +79,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             await update.message.reply_chat_action(action=ChatAction.UPLOAD_VIDEO)
             with open(file_path, "rb") as video_file:
-                await update.message.reply_video(video=video_file, caption="Here is your video!")
+                await update.message.reply_video(video=video_file)
 
             await status_message.delete()
 
